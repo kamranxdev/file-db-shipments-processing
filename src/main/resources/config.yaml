@@ -1,0 +1,37 @@
+# Shipment Processing Application Configuration
+
+# Scheduler Configuration
+scheduler:
+  frequency: "86400000"  # Daily (24 hours in milliseconds)
+  startDelay: "0"
+
+# File Configuration
+file:
+  inputDirectory: "YOUR_INPUT_DIRECTORY"
+  archiveDirectory: "YOUR_ARCHIVE_DIRECTORY"
+  filePattern: "*.csv"
+  
+# Database Configuration
+database:
+  host: "YOUR_DB_HOST"
+  port: "YOUR_DB_PORT"
+  database: "YOUR_DB_NAME"
+  user: "YOUR_DB_USER"
+  password: "YOUR_DB_PASSWORD"
+  
+# Email Configuration
+email:
+  smtp:
+    host: "smtp.gmail.com"
+    port: "465"
+    user: "YOUR_EMAIL_USER"
+    password: "YOUR_EMAIL_APP_PASSWORD"
+  from: "YOUR_EMAIL_FROM"
+  to: "YOUR_EMAIL_TO"
+  subject: "Daily Shipment Data Import - Status Report"
+  
+# Validation Rules
+validation:
+  requiredFields: "shipmentId,customerName,destination,weight,shipmentDate"
+  maxWeight: "10000"
+  minWeight: "0.1"

@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns:file="http://www.mulesoft.org/schema/mule/file"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+
+	<!-- Main Scheduler Flow - Runs Daily -->
+	<flow name="shipment-daily-scheduler-flow" doc:id="shipment-daily-scheduler-flow">
+		<scheduler doc:name="Daily Scheduler" doc:id="daily-scheduler">
+			<scheduling-strategy>
+				<fixed-frequency frequency="${scheduler.frequency}" startDelay="${scheduler.startDelay}"/>
+			</scheduling-strategy>
+		</scheduler>
+		
+		<logger level="INFO" doc:name="Log Scheduler Start" doc:id="log-scheduler-start" 
+			message="Shipment data processing started at #[now()]"/>
+		
+		<!-- Set processing variables -->
+		<set-variable value="#[now()]" doc:name="Set Processing Timestamp" doc:id="set-processing-timestamp" variableName="processingTimestamp"/>
+		<set-variable value="#[0]" doc:name="Init Success Counter" doc:id="init-success-counter" variableName="successCount"/>
+		<set-variable value="#[0]" doc:name="Init Error Counter" doc:id="init-error-counter" variableName="errorCount"/>
+		<set-variable value="#[[]]" doc:name="Init Error List" doc:id="init-error-list" variableName="errorList"/>
+		
+		<!-- List all files in input directory -->
+		<file:list doc:name="List Input Files" doc:id="list-input-files" 
+			config-ref="File_Config" 
+			directoryPath="${file.inputDirectory}">
+			<file:matcher filenamePattern="${file.filePattern}"/>
+		</file:list>
+		
+		<logger level="INFO" doc:name="Log Files Found" doc:id="log-files-found" 
+			message="#['Found ' ++ sizeOf(payload) ++ ' files to process']"/>
+		
+		<!-- Process each file -->
+		<foreach doc:name="For Each File" doc:id="for-each-file" collection="#[payload]">
+			<logger level="INFO" doc:name="Log Processing File" doc:id="log-processing-file" 
+				message="#['Processing file: ' ++ attributes.fileName]"/>
+			
+			<flow-ref doc:name="Process Shipment File" doc:id="flow-ref-process-file" name="process-shipment-file-subflow"/>
+		</foreach>
+		
+		<!-- Send summary email -->
+		<flow-ref doc:name="Send Email Notification" doc:id="flow-ref-send-email" name="send-email-notification-subflow"/>
+		
+		<logger level="INFO" doc:name="Log Completion" doc:id="log-completion" 
+			message="#['Shipment processing completed. Success: ' ++ vars.successCount ++ ', Errors: ' ++ vars.errorCount]"/>
+		
+		<!-- Error Handling -->
+		<error-handler>
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="on-error-continue-main" type="ANY">
+				<logger level="ERROR" doc:name="Log Main Flow Error" doc:id="log-main-flow-error" 
+					message="#['Critical error in main flow: ' ++ (error.description default 'Unknown error')]"/>
+				<flow-ref doc:name="Send Error Email" doc:id="flow-ref-send-error-email" name="send-email-notification-subflow"/>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	
+	<!-- Sub-flow: Process Individual Shipment File -->
+	<sub-flow name="process-shipment-file-subflow" doc:id="process-shipment-file-subflow">
+		<set-variable value="#[attributes.fileName]" doc:name="Set Current Filename" doc:id="set-current-filename" variableName="currentFileName"/>
+		
+		<try doc:name="Try Process File" doc:id="try-process-file">
+			<!-- Read the file content -->
+			<file:read doc:name="Read File" doc:id="read-file" 
+				config-ref="File_Config" 
+				path="#['${file.inputDirectory}/' ++ vars.currentFileName]"/>
+			
+			<!-- Parse CSV content -->
+			<ee:transform doc:name="Parse CSV to JSON" doc:id="parse-csv-to-json">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload
+]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+			
+			<logger level="INFO" doc:name="Log Parsed Records" doc:id="log-parsed-records" 
+				message="#[output application/java --- 'Parsed ' ++ sizeOf(payload) ++ ' records from file: ' ++ vars.currentFileName]"/>
+			
+			<!-- Validate and process each record -->
+			<foreach doc:name="For Each Record" doc:id="for-each-record" collection="#[payload]">
+				<try doc:name="Try Process Record" doc:id="try-process-record">
+					<!-- Validate record -->
+					<flow-ref doc:name="Validate Shipment Data" doc:id="flow-ref-validate" name="validate-shipment-data-subflow"/>
+					
+					<!-- Transform to database format -->
+					<ee:transform doc:name="Transform to DB Format" doc:id="transform-to-db-format">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+	shipmentId: payload.shipmentId,
+	customerName: payload.customerName,
+	destination: payload.destination,
+	weight: payload.weight as Number,
+	shipmentDate: payload.shipmentDate as Date,
+	status: payload.status default "PENDING",
+	createdAt: now(),
+	processedBy: "MULE_APP"
+}
+]]></ee:set-payload>
+						</ee:message>
+						<ee:variables>
+							<ee:set-variable variableName="currentShipmentId"><![CDATA[%dw 2.0
+output application/java
+---
+payload.shipmentId]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					
+					<!-- Insert into database -->
+					<db:insert doc:name="Insert Shipment Record" doc:id="insert-shipment-record" config-ref="Database_Config">
+						<db:sql><![CDATA[INSERT INTO shipments 
+(shipment_id, customer_name, destination, weight, shipment_date, status, created_at, processed_by) 
+VALUES 
+(:shipmentId, :customerName, :destination, :weight, :shipmentDate, :status, :createdAt, :processedBy)]]></db:sql>
+						<db:input-parameters><![CDATA[#[payload]]]></db:input-parameters>
+					</db:insert>
+					
+					<set-variable value="#[vars.successCount + 1]" doc:name="Increment Success Count" doc:id="increment-success-count" variableName="successCount"/>
+					
+					<logger level="INFO" doc:name="Log Record Success" doc:id="log-record-success" 
+						message="#[output application/java --- 'Successfully inserted shipment: ' ++ vars.currentShipmentId]"/>
+					
+					<!-- Error handling for individual records -->
+					<error-handler>
+						<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue Record" doc:id="on-error-continue-record" type="ANY">
+							<set-variable value="#[vars.errorCount + 1]" doc:name="Increment Error Count" doc:id="increment-error-count" variableName="errorCount"/>
+							<set-variable value="#[vars.errorList + {fileName: vars.currentFileName, shipmentId: (vars.currentShipmentId default payload.shipmentId default 'UNKNOWN'), error: error.description}]" 
+								doc:name="Add Error to List" doc:id="add-error-to-list" variableName="errorList"/>
+							<logger level="ERROR" doc:name="Log Record Error" doc:id="log-record-error" 
+								message="#['Error processing record: ' ++ (error.description default 'Unknown error')]"/>
+						</on-error-continue>
+					</error-handler>
+				</try>
+			</foreach>
+			
+		<!-- Archive processed file -->
+		<file:move doc:name="Move to Archive" doc:id="move-to-archive" 
+			config-ref="File_Config" 
+			sourcePath="#['${file.inputDirectory}/' ++ vars.currentFileName]" 
+			targetPath="#['${file.archiveDirectory}/' ++ vars.currentFileName ++ '_' ++ vars.processingTimestamp as String {format: 'yyyyMMddHHmmss'}]" 
+			overwrite="true"/>			<logger level="INFO" doc:name="Log File Archived" doc:id="log-file-archived" 
+				message="#[output application/java --- 'File archived: ' ++ vars.currentFileName]"/>
+			
+			<!-- Error handling for file processing -->
+			<error-handler>
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue File" doc:id="on-error-continue-file" type="ANY">
+					<set-variable value="#[vars.errorCount + 1]" doc:name="Increment Error Count File" doc:id="increment-error-count-file" variableName="errorCount"/>
+					<set-variable value="#[vars.errorList + {fileName: vars.currentFileName, error: 'File processing failed: ' ++ error.description}]" 
+						doc:name="Add File Error to List" doc:id="add-file-error-to-list" variableName="errorList"/>
+				<logger level="ERROR" doc:name="Log File Error" doc:id="log-file-error" 
+					message="#['Error processing file ' ++ vars.currentFileName ++ ': ' ++ (error.description default 'Unknown error')]"/>
+				</on-error-continue>
+			</error-handler>
+		</try>
+	</sub-flow>
+	
+	<!-- Sub-flow: Validate Shipment Data -->
+	<sub-flow name="validate-shipment-data-subflow" doc:id="validate-shipment-data-subflow">
+		<logger level="DEBUG" doc:name="Log Validation Start" doc:id="log-validation-start" 
+			message="#['Validating shipment: ' ++ payload.shipmentId default 'UNKNOWN']"/>
+		
+		<!-- Validate required fields -->
+		<validation:is-not-blank-string doc:name="Validate Shipment ID" doc:id="validate-shipment-id" 
+			value="#[payload.shipmentId]" 
+			message="Shipment ID is required"/>
+		
+		<validation:is-not-blank-string doc:name="Validate Customer Name" doc:id="validate-customer-name" 
+			value="#[payload.customerName]" 
+			message="Customer Name is required"/>
+		
+		<validation:is-not-blank-string doc:name="Validate Destination" doc:id="validate-destination" 
+			value="#[payload.destination]" 
+			message="Destination is required"/>
+		
+		<validation:is-not-blank-string doc:name="Validate Weight" doc:id="validate-weight" 
+			value="#[payload.weight]" 
+			message="Weight is required"/>
+		
+		<validation:is-not-blank-string doc:name="Validate Shipment Date" doc:id="validate-shipment-date" 
+			value="#[payload.shipmentDate]" 
+			message="Shipment Date is required"/>
+		
+		<!-- Validate weight range -->
+		<validation:is-true doc:name="Validate Weight Range" doc:id="validate-weight-range" 
+			expression="#[(payload.weight as Number) &gt;= p('validation.minWeight') and (payload.weight as Number) &lt;= p('validation.maxWeight')]" 
+			message="#['Weight must be between ' ++ p('validation.minWeight') ++ ' and ' ++ p('validation.maxWeight')]"/>
+		
+		<logger level="DEBUG" doc:name="Log Validation Success" doc:id="log-validation-success" 
+			message="#['Validation passed for shipment: ' ++ payload.shipmentId]"/>
+	</sub-flow>
+	
+	<!-- Sub-flow: Send Email Notification -->
+	<sub-flow name="send-email-notification-subflow" doc:id="send-email-notification-subflow">
+		<ee:transform doc:name="Build Email Body" doc:id="build-email-body">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output text/plain
+import * from dw::core::Strings
+---
+"Daily Shipment Data Import Report
+" ++ repeat("=", 50) ++ "
+
+Processing Time: " ++ (vars.processingTimestamp as String {format: "yyyy-MM-dd HH:mm:ss"}) ++ "
+
+Summary:
+--------
+Total Records Processed Successfully: " ++ (vars.successCount as String) ++ "
+Total Records with Errors: " ++ (vars.errorCount as String) ++ "
+Overall Status: " ++ (if (vars.errorCount == 0) "SUCCESS" else "COMPLETED WITH ERRORS") ++ "
+
+" ++ (if (sizeOf(vars.errorList) > 0) 
+	("Error Details:
+" ++ repeat("=", 50) ++ "
+" ++ ((vars.errorList map (error, index) -> 
+	"
+Error #" ++ ((index + 1) as String) ++ ":
+  File: " ++ error.fileName ++ "
+  Shipment ID: " ++ (error.shipmentId default "N/A") ++ "
+  Error: " ++ error.error
+) joinBy "\n"))
+else "No errors encountered during processing.") ++ "
+
+" ++ repeat("=", 50) ++ "
+This is an automated message from the Shipment Processing System."
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		
+		<try doc:name="Try Send Email" doc:id="try-send-email">
+		<email:send doc:name="Send Email" doc:id="send-email" 
+			subject="${email.subject}" 
+			fromAddress="${email.from}" config-ref="Email_SMTPS">
+				<email:to-addresses>
+					<email:to-address value="${email.to}"/>
+				</email:to-addresses>
+				<email:body contentType="text/plain">
+				</email:body>
+			</email:send>
+			
+			<logger level="INFO" doc:name="Log Email Sent" doc:id="log-email-sent" 
+				message="Email notification sent successfully"/>
+			
+			<error-handler>
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue Email" doc:id="on-error-continue-email" type="ANY">
+					<logger level="WARN" doc:name="Log Email Failure" doc:id="log-email-failure" 
+						message="#['Failed to send email notification: ' ++ (error.description default 'Unknown error') ++ '. Processing will continue.']"/>
+				</on-error-continue>
+			</error-handler>
+		</try>
+	</sub-flow>
+	
+</mule>

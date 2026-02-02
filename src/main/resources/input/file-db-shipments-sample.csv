@@ -1,0 +1,11 @@
+shipmentId,customerName,destination,weight,shipmentDate,status
+SHP001,Acme Corporation,New York,150.5,2026-02-01,PENDING
+SHP002,Global Logistics Inc,Los Angeles,280.75,2026-02-01,PENDING
+SHP003,Tech Solutions Ltd,Chicago,95.25,2026-02-01,PENDING
+SHP004,Retail Partners,Houston,420.00,2026-02-01,PENDING
+SHP005,Manufacturing Co,Phoenix,650.50,2026-02-01,PENDING
+SHP006,Distribution Center,Philadelphia,185.20,2026-02-01,PENDING
+SHP007,Wholesale Traders,San Antonio,310.45,2026-02-01,PENDING
+SHP008,Express Delivery,San Diego,125.80,2026-02-01,PENDING
+SHP009,Import Export LLC,Dallas,890.00,2026-02-01,PENDING
+SHP010,Supply Chain Partners,San Jose,245.60,2026-02-01,PENDING

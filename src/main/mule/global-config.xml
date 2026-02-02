@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+	xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns:file="http://www.mulesoft.org/schema/mule/file"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd">
+
+	<!-- Configuration Properties -->
+	<configuration-properties file="config.yaml" doc:name="Configuration properties" doc:id="config-props"/>
+	
+	<!-- Validation Configuration -->
+	<validation:config name="Validation_Config" doc:name="Validation Config" doc:id="validation-config"/>
+	
+	<!-- File Connector Configuration -->
+	<file:config name="File_Config" doc:name="File Config" doc:id="file-config">
+		<file:connection workingDir="${file.inputDirectory}"/>
+	</file:config>
+	
+	<!-- Database Configuration -->
+	<db:config name="Database_Config" doc:name="Database Config" doc:id="db-config">
+		<db:my-sql-connection 
+			host="${database.host}" 
+			port="${database.port}" 
+			user="${database.user}" 
+			password="${database.password}" 
+			database="${database.database}"/>
+	</db:config>
+	
+	<!-- TLS Context for Email SSL -->
+	
+	<!-- Email SMTP Configuration -->
+	
+	<!-- Global Error Handler -->
+	<email:smtp-config name="Email_SMTPS" doc:name="Email SMTP" doc:id="95b4e9c7-154f-4661-af8e-10fe6bbf2832" >
+		<email:smtps-connection host="${email.smtp.host}" port="${email.smtp.port}" user="${email.smtp.user}" password="${email.smtp.password}" >
+			<tls:context >
+				<tls:trust-store insecure="true" />
+			</tls:context>
+		</email:smtps-connection>
+	</email:smtp-config>
+	<error-handler name="Global_Error_Handler" doc:name="Global Error Handler" doc:id="global-error-handler">
+		<on-error-propagate type="ANY" enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="on-error-propagate">
+			<logger level="ERROR" doc:name="Log Error" doc:id="log-error" message="#['Error occurred: ' ++ error.description ++ ' at ' ++ error.errorType.identifier]"/>
+		</on-error-propagate>
+	</error-handler>
+	
+</mule>

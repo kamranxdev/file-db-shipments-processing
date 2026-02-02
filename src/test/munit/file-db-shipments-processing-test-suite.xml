@@ -1,0 +1,433 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+	xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:file="http://www.mulesoft.org/schema/mule/file"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xsi:schemaLocation="
+		http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+		http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+		http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+		http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+		http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+		http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+		http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	
+	<munit:config name="shipment-test-suite.xml" />
+	
+	<!-- Test 1: Validate Shipment Data - Success Case -->
+	<munit:test name="validate-shipment-data-success-test" 
+		description="Test successful validation of shipment data with all required fields">
+		
+		<munit:behavior>
+			<munit-tools:mock-when doc:name="Mock When" processor="validation:is-not-empty-string">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+		</munit:behavior>
+		
+		<munit:execution>
+			<set-payload value='#[{
+				"shipmentId": "SHP001",
+				"customerName": "Test Customer",
+				"destination": "New York",
+				"weight": "150.5",
+				"shipmentDate": "2026-02-01",
+				"status": "PENDING"
+			}]' doc:name="Set Valid Shipment Payload" doc:id="set-valid-payload"/>
+			
+			<flow-ref doc:name="Call Validate Subflow" doc:id="call-validate-subflow" name="validate-shipment-data-subflow"/>
+		</munit:execution>
+		
+		<munit:validation>
+			<munit-tools:assert-that doc:name="Assert Payload Not Null" doc:id="assert-payload-not-null" 
+				expression="#[payload]" is="#[MunitTools::notNullValue()]"/>
+		</munit:validation>
+	</munit:test>
+	
+	<!-- Test 2: Validate Shipment Data - Missing Required Field -->
+	<munit:test name="validate-shipment-data-missing-field-test" 
+		description="Test validation fails when required field is missing" 
+		doc:id="validate-shipment-data-missing-field-test"
+		expectedErrorType="VALIDATION:BLANK_STRING">
+		
+		<munit:execution>
+			<set-payload value='#[{
+				"shipmentId": "",
+				"customerName": "Test Customer",
+				"destination": "New York",
+				"weight": "150.5",
+				"shipmentDate": "2026-02-01"
+			}]' doc:name="Set Invalid Payload" doc:id="set-invalid-payload"/>
+			
+			<flow-ref doc:name="Call Validate Subflow" doc:id="call-validate-subflow-error" name="validate-shipment-data-subflow"/>
+		</munit:execution>
+	</munit:test>
+	
+	<!-- Test 3: Validate Weight Range - Out of Range -->
+	<munit:test name="validate-weight-out-of-range-test" 
+		description="Test validation fails when weight is out of acceptable range" 
+		doc:id="validate-weight-out-of-range-test"
+		expectedErrorType="VALIDATION:INVALID_BOOLEAN">
+		
+		<munit:behavior>
+			<munit-tools:mock-when doc:name="Mock Validation" processor="validation:is-not-blank-string">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+		</munit:behavior>
+		
+		<munit:execution>
+			<set-payload value='#[{
+				"shipmentId": "SHP002",
+				"customerName": "Test Customer",
+				"destination": "New York",
+				"weight": "15000",
+				"shipmentDate": "2026-02-01"
+			}]' doc:name="Set Overweight Payload" doc:id="set-overweight-payload"/>
+			
+			<flow-ref doc:name="Call Validate Subflow" doc:id="call-validate-subflow-weight" name="validate-shipment-data-subflow"/>
+		</munit:execution>
+	</munit:test>
+	
+	<!-- Test 4: Process Shipment File - Success Case -->
+	<munit:test name="process-shipment-file-success-test" 
+		description="Test successful processing of a shipment CSV file" 
+		doc:id="process-shipment-file-success-test">
+		
+		<munit:behavior>
+			<!-- Mock Set Current Filename to avoid null attributes -->
+			<munit-tools:mock-when doc:name="Mock Set Filename" doc:id="mock-set-filename" processor="set-variable">
+				<munit-tools:with-attributes>
+					<munit-tools:with-attribute whereValue="set-current-filename" attributeName="doc:id"/>
+				</munit-tools:with-attributes>
+				<munit-tools:then-return>
+					<munit-tools:variables>
+						<munit-tools:variable key="currentFileName" value='#["test-shipment.csv"]'/>
+					</munit-tools:variables>
+				</munit-tools:then-return>
+			</munit-tools:mock-when>
+			
+			<!-- Mock File Read - return CSV with proper line separator -->
+			<munit-tools:mock-when doc:name="Mock File Read" doc:id="mock-file-read" processor="file:read">
+				<munit-tools:with-attributes>
+					<munit-tools:with-attribute whereValue="read-file" attributeName="doc:id"/>
+				</munit-tools:with-attributes>
+				<munit-tools:then-return>
+					<munit-tools:payload value="#[output application/csv header=true --- [{shipmentId: 'SHP001', customerName: 'Test Customer', destination: 'New York', weight: '150.5', shipmentDate: '2026-02-01', status: 'PENDING'}]]" mediaType="application/csv"/>
+				</munit-tools:then-return>
+			</munit-tools:mock-when>
+			
+			<!-- Mock Database Insert -->
+			<munit-tools:mock-when doc:name="Mock DB Insert" doc:id="mock-db-insert" processor="db:insert">
+				<munit-tools:then-return>
+					<munit-tools:payload value="#[1]"/>
+				</munit-tools:then-return>
+			</munit-tools:mock-when>
+			
+			<!-- Mock File Move -->
+			<munit-tools:mock-when doc:name="Mock File Move" doc:id="mock-file-move" processor="file:move">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+			
+			<!-- Mock Validation -->
+			<munit-tools:mock-when doc:name="Mock Validation Blank" doc:id="mock-validation" processor="validation:is-not-blank-string">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+			
+			<munit-tools:mock-when doc:name="Mock Validation True" doc:id="mock-validation-true" processor="validation:is-true">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+			
+			<!-- Mock Success Count Increment -->
+			<munit-tools:mock-when doc:name="Mock Success Count" doc:id="mock-success-count" processor="set-variable">
+				<munit-tools:with-attributes>
+					<munit-tools:with-attribute whereValue="increment-success-count" attributeName="doc:id"/>
+				</munit-tools:with-attributes>
+				<munit-tools:then-return>
+					<munit-tools:variables>
+						<munit-tools:variable key="successCount" value='#[1]'/>
+					</munit-tools:variables>
+				</munit-tools:then-return>
+			</munit-tools:mock-when>
+		</munit:behavior>
+		
+		<munit:execution>
+			<set-variable value="test-shipment.csv" doc:name="Set Current Filename" doc:id="set-filename-var" variableName="currentFileName"/>
+			<set-variable value="#[0]" doc:name="Init Counters" doc:id="init-counters" variableName="successCount"/>
+			<set-variable value="#[0]" doc:name="Init Error Count" doc:id="init-error-count-var" variableName="errorCount"/>
+			<set-variable value="#[[]]" doc:name="Init Error List" doc:id="init-error-list-var" variableName="errorList"/>
+			<set-variable value="#[now()]" doc:name="Set Timestamp" doc:id="set-timestamp-var" variableName="processingTimestamp"/>
+			
+			<flow-ref doc:name="Call Process File Subflow" doc:id="call-process-file" name="process-shipment-file-subflow"/>
+		</munit:execution>
+		
+		<munit:validation>
+			<munit-tools:verify-call doc:name="Verify DB Insert Called" doc:id="verify-db-insert" processor="db:insert" times="1"/>
+			<munit-tools:verify-call doc:name="Verify File Moved" doc:id="verify-file-moved" processor="file:move" times="1"/>
+		</munit:validation>
+	</munit:test>
+	
+	<!-- Test 5: Send Email Notification - Success Case -->
+	<munit:test name="send-email-notification-success-test" 
+		description="Test email notification is sent with processing summary" 
+		doc:id="send-email-notification-success-test">
+		
+		<munit:behavior>
+			<!-- Mock Email Send -->
+			<munit-tools:mock-when doc:name="Mock Email Send" doc:id="mock-email-send" processor="email:send">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+		</munit:behavior>
+		
+		<munit:execution>
+			<set-variable value="#[now()]" doc:name="Set Processing Timestamp" doc:id="set-processing-timestamp-var" variableName="processingTimestamp"/>
+			<set-variable value="#[10]" doc:name="Set Success Count" doc:id="set-success-count-var" variableName="successCount"/>
+			<set-variable value="#[0]" doc:name="Set Error Count" doc:id="set-error-count-var" variableName="errorCount"/>
+			<set-variable value="#[[]]" doc:name="Set Error List" doc:id="set-error-list-var" variableName="errorList"/>
+			
+			<flow-ref doc:name="Call Send Email Subflow" doc:id="call-send-email" name="send-email-notification-subflow"/>
+		</munit:execution>
+		
+		<munit:validation>
+			<munit-tools:verify-call doc:name="Verify Email Sent" doc:id="verify-email-sent" processor="email:send" times="1"/>
+		</munit:validation>
+	</munit:test>
+	
+	<!-- Test 6: Email Notification with Errors -->
+	<munit:test name="send-email-with-errors-test" 
+		description="Test email notification includes error details when errors occurred" 
+		doc:id="send-email-with-errors-test">
+		
+		<munit:behavior>
+			<munit-tools:mock-when doc:name="Mock Email Send" doc:id="mock-email-send-errors" processor="email:send">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+		</munit:behavior>
+		
+		<munit:execution>
+			<set-variable value="#[now()]" doc:name="Set Processing Timestamp" doc:id="set-timestamp-errors" variableName="processingTimestamp"/>
+			<set-variable value="#[5]" doc:name="Set Success Count" doc:id="set-success-errors" variableName="successCount"/>
+			<set-variable value="#[2]" doc:name="Set Error Count" doc:id="set-error-errors" variableName="errorCount"/>
+			<set-variable value='#[[{fileName: "test.csv", shipmentId: "SHP001", error: "Validation failed"}]]' 
+				doc:name="Set Error List" doc:id="set-error-list-errors" variableName="errorList"/>
+			
+			<flow-ref doc:name="Call Send Email Subflow" doc:id="call-send-email-errors" name="send-email-notification-subflow"/>
+			
+			<set-variable value="#[payload as String]" doc:name="Store Payload" doc:id="store-payload-var" variableName="emailBody"/>
+		</munit:execution>
+		
+		<munit:validation>
+			<munit-tools:verify-call doc:name="Verify Email Sent with Errors" doc:id="verify-email-errors" processor="email:send" times="1"/>
+			<munit-tools:assert-that doc:name="Assert Payload Contains Error Info" doc:id="assert-payload-contains-error" 
+				expression="#[vars.emailBody]" is="#[MunitTools::containsString('Error #1')]"/>
+		</munit:validation>
+	</munit:test>
+	
+	<!-- Test 7: Transform to DB Format -->
+	<munit:test name="transform-to-db-format-test" 
+		description="Test transformation of CSV data to database format" 
+		doc:id="transform-to-db-format-test">
+		
+		<munit:execution>
+			<set-payload value='#[{
+				"shipmentId": "SHP001",
+				"customerName": "Test Customer",
+				"destination": "New York",
+				"weight": "150.5",
+				"shipmentDate": "2026-02-01",
+				"status": "PENDING"
+			}]' doc:name="Set CSV Payload" doc:id="set-csv-payload"/>
+			
+			<ee:transform doc:name="Transform" doc:id="transform-test">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+	shipmentId: payload.shipmentId,
+	customerName: payload.customerName,
+	destination: payload.destination,
+	weight: payload.weight as Number,
+	shipmentDate: payload.shipmentDate as Date,
+	status: payload.status default "PENDING",
+	createdAt: now(),
+	processedBy: "MULE_APP"
+}]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+		</munit:execution>
+		
+		<munit:validation>
+			<munit-tools:assert-that doc:name="Assert Shipment ID" doc:id="assert-shipment-id" 
+				expression="#[payload.shipmentId]" is="#[MunitTools::equalTo('SHP001')]"/>
+			<munit-tools:assert-that doc:name="Assert Weight is Number" doc:id="assert-weight-number" 
+				expression="#[payload.weight is Number]" is="#[MunitTools::equalTo(true)]"/>
+			<munit-tools:assert-that doc:name="Assert Processed By" doc:id="assert-processed-by" 
+				expression="#[payload.processedBy]" is="#[MunitTools::equalTo('MULE_APP')]"/>
+		</munit:validation>
+	</munit:test>
+	
+	<!-- Test 8: CSV Parsing Test -->
+	<munit:test name="parse-csv-to-json-test" 
+		description="Test CSV parsing to JSON format" 
+		doc:id="parse-csv-to-json-test">
+		
+		<munit:execution>
+			<set-payload value='#["shipmentId,customerName,destination,weight,shipmentDate,status\nSHP001,Test Customer,New York,150.5,2026-02-01,PENDING\nSHP002,Another Customer,Boston,200.0,2026-02-01,PENDING"]' 
+				doc:name="Set CSV Content" doc:id="set-csv-content" mimeType="application/csv"/>
+			
+			<ee:transform doc:name="Parse CSV" doc:id="parse-csv-test">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+		</munit:execution>
+		
+		<munit:validation>
+			<munit-tools:assert-that doc:name="Assert Array Size" doc:id="assert-array-size" 
+				expression="#[sizeOf(payload)]" is="#[MunitTools::equalTo(2)]"/>
+			<munit-tools:assert-that doc:name="Assert First Record ID" doc:id="assert-first-record" 
+				expression="#[payload[0].shipmentId]" is="#[MunitTools::equalTo('SHP001')]"/>
+		</munit:validation>
+	</munit:test>
+	
+	<!-- Test 9: Main Scheduler Flow - Success Case -->
+	<munit:test name="shipment-daily-scheduler-flow-test" 
+		description="Test the main scheduler flow processes files correctly" 
+		doc:id="shipment-daily-scheduler-flow-test">
+		
+		<munit:behavior>
+			<!-- Mock File List with proper attributes -->
+			<munit-tools:mock-when doc:name="Mock File List" doc:id="mock-file-list" processor="file:list">
+				<munit-tools:then-return>
+					<munit-tools:payload value='#[[]]'/>
+				</munit-tools:then-return>
+			</munit-tools:mock-when>
+			
+			<!-- Mock Set Current Filename -->
+			<munit-tools:mock-when doc:name="Mock Set Filename Main" doc:id="mock-set-filename-main" processor="set-variable">
+				<munit-tools:with-attributes>
+					<munit-tools:with-attribute whereValue="set-current-filename" attributeName="doc:id"/>
+				</munit-tools:with-attributes>
+				<munit-tools:then-return>
+					<munit-tools:variables>
+						<munit-tools:variable key="currentFileName" value='#["test-shipment.csv"]'/>
+					</munit-tools:variables>
+				</munit-tools:then-return>
+			</munit-tools:mock-when>
+			
+			<!-- Mock File Read -->
+			<munit-tools:mock-when doc:name="Mock File Read Main" doc:id="mock-file-read-main" processor="file:read">
+				<munit-tools:then-return>
+					<munit-tools:payload value='#["shipmentId,customerName,destination,weight,shipmentDate,status\nSHP001,Test Customer,New York,150.5,2026-02-01,PENDING"]' mediaType="text/csv"/>
+				</munit-tools:then-return>
+			</munit-tools:mock-when>
+			
+			<!-- Mock Database Insert -->
+			<munit-tools:mock-when doc:name="Mock DB Insert Main" doc:id="mock-db-insert-main" processor="db:insert">
+				<munit-tools:then-return>
+					<munit-tools:payload value="#[1]"/>
+				</munit-tools:then-return>
+			</munit-tools:mock-when>
+			
+			<!-- Mock File Move -->
+			<munit-tools:mock-when doc:name="Mock File Move Main" doc:id="mock-file-move-main" processor="file:move">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+			
+			<!-- Mock Email Send -->
+			<munit-tools:mock-when doc:name="Mock Email Main" doc:id="mock-email-main" processor="email:send">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+			
+			<!-- Mock Validation -->
+			<munit-tools:mock-when doc:name="Mock Validation Main" doc:id="mock-validation-main" processor="validation:is-not-blank-string">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+			
+			<munit-tools:mock-when doc:name="Mock Validation True Main" doc:id="mock-validation-true-main" processor="validation:is-true">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+		</munit:behavior>
+		
+		<munit:execution>
+			<flow-ref doc:name="Call Main Flow" doc:id="call-main-flow" name="shipment-daily-scheduler-flow"/>
+		</munit:execution>
+		
+		<munit:validation>
+			<munit-tools:verify-call doc:name="Verify File List Called" doc:id="verify-file-list" processor="file:list" times="1"/>
+			<munit-tools:verify-call doc:name="Verify Email Sent Main" doc:id="verify-email-main" processor="email:send" times="1"/>
+		</munit:validation>
+	</munit:test>
+	
+	<!-- Test 10: Record Error Handling Test -->
+	<munit:test name="record-error-handling-test" 
+		description="Test that record errors are captured and processing continues" 
+		doc:id="record-error-handling-test">
+		
+		<munit:behavior>
+			<!-- Mock Set Current Filename to avoid null attributes -->
+			<munit-tools:mock-when doc:name="Mock Set Filename Error" doc:id="mock-set-filename-err" processor="set-variable">
+				<munit-tools:with-attributes>
+					<munit-tools:with-attribute whereValue="set-current-filename" attributeName="doc:id"/>
+				</munit-tools:with-attributes>
+				<munit-tools:then-return>
+					<munit-tools:variables>
+						<munit-tools:variable key="currentFileName" value='#["test-error.csv"]'/>
+					</munit-tools:variables>
+				</munit-tools:then-return>
+			</munit-tools:mock-when>
+			
+			<!-- Mock File Read -->
+			<munit-tools:mock-when doc:name="Mock File Read Error" doc:id="mock-file-read-error" processor="file:read">
+				<munit-tools:then-return>
+					<munit-tools:payload value='#["shipmentId,customerName,destination,weight,shipmentDate,status\nSHP001,Test Customer,New York,150.5,2026-02-01,PENDING"]' mediaType="text/csv"/>
+				</munit-tools:then-return>
+			</munit-tools:mock-when>
+			
+			<!-- Mock Database Insert to fail -->
+			<munit-tools:mock-when doc:name="Mock DB Insert Error" doc:id="mock-db-insert-error" processor="db:insert">
+				<munit-tools:then-return>
+					<munit-tools:error typeId="DB:CONNECTIVITY"/>
+				</munit-tools:then-return>
+			</munit-tools:mock-when>
+			
+			<!-- Mock File Move -->
+			<munit-tools:mock-when doc:name="Mock File Move Error" doc:id="mock-file-move-error" processor="file:move">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+			
+			<!-- Mock Validation -->
+			<munit-tools:mock-when doc:name="Mock Validation Error Test" doc:id="mock-validation-error-test" processor="validation:is-not-blank-string">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+			
+			<munit-tools:mock-when doc:name="Mock Validation True Error Test" doc:id="mock-validation-true-error" processor="validation:is-true">
+				<munit-tools:then-return/>
+			</munit-tools:mock-when>
+		</munit:behavior>
+		
+		<munit:execution>
+			<set-variable value="test-error.csv" doc:name="Set Filename" doc:id="set-filename-error" variableName="currentFileName"/>
+			<set-variable value="#[0]" doc:name="Init Success" doc:id="init-success-error" variableName="successCount"/>
+			<set-variable value="#[0]" doc:name="Init Error" doc:id="init-error-error" variableName="errorCount"/>
+			<set-variable value="#[[]]" doc:name="Init Error List" doc:id="init-error-list-error" variableName="errorList"/>
+			<set-variable value="#[now()]" doc:name="Set Timestamp" doc:id="set-timestamp-error" variableName="processingTimestamp"/>
+			
+			<flow-ref doc:name="Call Process File" doc:id="call-process-error" name="process-shipment-file-subflow"/>
+		</munit:execution>
+		
+		<munit:validation>
+			<munit-tools:assert-that doc:name="Assert Error Count Incremented" doc:id="assert-error-count" 
+				expression="#[vars.errorCount]" is="#[MunitTools::greaterThan(0)]"/>
+		</munit:validation>
+	</munit:test>
+	
+</mule>
